@@ -26,7 +26,7 @@ const media = [
   {id:'tryout', label:'YOLO trial · 15:00–17:00', path:path.join(root,'analysis/fvu-vs-ac-florida-15m-to-17m-upload.mp4'),offset:900},
   {id:'tracking',label:'Player tracking test · 15:36–16:00',path:path.join(root,'analysis/local-tracking.mp4'),offset:936},
 ];
-const staticFiles = {'/':'index.html','/app.js':'app.js','/styles.css':'styles.css','/domain.js':'domain.js','/goal-setup.js':'goal-setup.js','/clip-export.js':'clip-export.js','/ai-review.js':'ai-review.js','/video-upload.js':'video-upload.js'};
+const staticFiles = {'/':'index.html','/app.js':'app.js','/styles.css':'styles.css','/domain.js':'domain.js','/goal-setup.js':'goal-setup.js','/clip-export.js':'clip-export.js','/ai-review.js':'ai-review.js','/ai-players.js':'ai-players.js','/video-upload.js':'video-upload.js'};
 const types = {'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8'};
 function json(res,status,data) {res.writeHead(status,{'Content-Type':'application/json','Cache-Control':'no-store'});res.end(JSON.stringify(data));}
 let rendering = false;

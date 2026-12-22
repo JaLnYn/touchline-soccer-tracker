@@ -52,7 +52,8 @@ This option sends a real video clip to the [OpenAI video-understanding API](http
 3. Videos up to 30 seconds default to the whole clip (rounded down to whole seconds). For longer recordings, choose a start/end using the player clock, up to **30 seconds**, or use **Start at playhead**. Use **Preview selected clip** to check the segment before paying for analysis.
 4. Expand **Add team colors or a player** to describe home/away shirt colors and any player of interest. Example: `Home wears black; away wears light blue; focus on black #4`. Leave identities unknown when unclear.
 5. Click **Analyze [N]-second clip**. This action uploads that segment and incurs API charges. The app keeps source resolution/frame rate and limits uploads to 100 MB.
-6. Review timestamped suggestions for passes, goals, corners, and possible fouls. Goal entries can include an assister and a possible corner link. **Review & save** opens the existing tagging form for goals/corners/fouls; choose the team and verify before saving. Link the reviewed corner in the goal form when appropriate.
+6. Review **Player contributions** for credits such as `#31: +1 assist` and `#9: +1 goal`, then replay the supporting plays. Scorers, assisters, passers, and receivers are grouped only when a jersey number or supplied name identifies them. Vague descriptions remain unattributed; matching jersey numbers on opposing teams stay separate. These are AI suggestions for this clip, not verified season totals. The downloadable report includes player contributions.
+7. Review timestamped suggestions for passes, goals, corners, and possible fouls. Goal entries can include an assister and a possible corner link. **Review & save** opens the existing tagging form for goals/corners/fouls; choose the team and verify before saving. Link the reviewed corner in the goal form when appropriate.
 
 ```sh
 cp .env.example .env

@@ -28,3 +28,7 @@ test('native video workflow uploads one bounded clip, requests structured events
     }
   }finally{await rm(dir,{recursive:true,force:true});}
 });
+test('AI identity categories are checked and a scorer cannot assist their own goal',()=>{
+ assert.throws(()=>readAIResult(response([{...event,player_identity:'guessed'}]),{start:0,end:10}));
+ assert.throws(()=>readAIResult(response([{...event,type:'goal',team:'home',player:'black #31',player_identity:'jersey',assist:'Home #31',assist_identity:'jersey'}]),{start:0,end:10}),/own assist/);
+});
