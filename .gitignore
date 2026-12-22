@@ -1,0 +1,28 @@
+# Dependencies and local runtime data
+.venv/
+.cache/
+node_modules/
+__pycache__/
+*.py[cod]
+.DS_Store
+
+# Credentials and computer-specific settings
+.env
+.env.*
+!.env.example
+touchline.local.json
+
+# Recordings, images, model weights, and generated review artifacts
+videos/
+*.pt
+*.mp4
+*.mov
+*.webm
+analysis/*.jpg
+analysis/*.jpeg
+analysis/*.png
+analysis/*.html
+analysis/*.json
+analysis/*-review.md
+analysis/sample-review.md
+analysis/build_tracking_review.py
