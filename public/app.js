@@ -1,3 +1,4 @@
+import {planClipCandidates} from './clip-export.js';
 import {emptyGoals,cleanSavedGoals,addGoalMark,makeScanRequest,readBackupSetup,toClipRange,describeGoalOverlay} from './goal-setup.js';
 import {formatTime,parseTime,eligibleCorners,totals,playerTotals,validateEvent,validateImport} from './domain.js';
 
@@ -177,7 +178,7 @@ $('event-list').onclick=async e=>{
   }
 };
 document.addEventListener('keydown',e=>{
-  if(e.ctrlKey||e.metaKey||e.altKey||dialog.open||$('confirm-dialog').open||e.target.closest('input,textarea,select,button,[contenteditable="true"]'))return;
+  if(e.ctrlKey||e.metaKey||e.altKey||dialog.open||$('confirm-dialog').open||$('clip-export-dialog').open||e.target.closest('input,textarea,select,button,[contenteditable="true"]'))return;
   if(selectingGoal){if(e.key==='Escape')cancelGoalMark();e.preventDefault();return;}
   const key=e.key.toLowerCase();
   if(key===' '){e.preventDefault();togglePlay();}
@@ -330,7 +331,7 @@ function renderSuggestions(){
   const weakGoals=[...new Set((analysis.referenceQuality||[]).filter(r=>!r.usable).map(r=>r.goalId.toUpperCase()))];
   $('goal-coverage').innerHTML=(weakGoals.length?`<p class="coverage-warning">Some reference views for Goal ${esc(weakGoals.join(', '))} lacked enough detail. Add a clearer view of the goal and its surroundings.</p>`:'')+(missing>0?`<p class="coverage-warning">${limited?'Goal coverage is too limited for a useful negative result. ':''}The detector keeps searching when a goal disappears. Off-screen or uncertain intervals stay unknown; an extra clear reference can help with difficult views.</p>`:'')+goalCoverage.map(g=>`<div class="coverage-row"><strong class="goal-label-${g.id}">Goal ${g.id.toUpperCase()}</strong><span>${g.marks} reference ${g.marks===1?'view':'views'} · ${formatTime(g.assessedSeconds)} located · ${(g.reacquisitions||[]).length} recoveries</span>${(g.reacquisitions||[]).length?`<div class="recovery-times"><span>Review recoveries:</span>${g.reacquisitions.slice(0,20).map(r=>`<button data-recovery-time="${r.time}" title="Replay automatic recovery at ${formatTime(r.time+currentMedia.offset)}">${formatTime(r.time+currentMedia.offset)}</button>`).join('')}</div>`:''}${g.losses.length?`<button class="text-button" data-find-view="${g.id}" data-lost-time="${g.losses[g.losses.length-1].time}">Inspect an unmatched view after ${formatTime(g.losses[g.losses.length-1].time+currentMedia.offset)} →</button>`:''}</div>`).join('');
   if(!pending.length){list.innerHTML=`<div class="scan-empty"><strong>${suggestions.length?'Review complete for these suggestions.':limited?'Insufficient goal coverage to assess this range.':'No near-goal moments flagged where a goal was located.'}</strong><p>${suggestions.length?'Confirmed events appear in your timeline below.':limited?'This is not a finding of no chances. Try a clearer reference view and scan again.':'The detector searched for the marked goals throughout the range. Unmatched intervals remain unassessed.'}</p></div>`;return;}
-  list.innerHTML=pending.map(s=>`<article class="suggestion-row" data-suggestion="${esc(s.id)}"><div class="suggestion-info"><span class="suggestion-label">NEAR-GOAL PLAY · NEEDS REVIEW</span><h3>${esc(s.title)}</h3><p>${formatTime(s.start+currentMedia.offset)}–${formatTime(s.end+currentMedia.offset)} · ${esc(s.evidence)}</p></div><div class="suggestion-actions"><button class="button button-outline" data-suggestion-action="replay">${icon('play')}Replay</button><button class="button button-primary" data-suggestion-action="classify">Classify event</button><button class="text-button" data-suggestion-action="dismiss">Dismiss</button></div></article>`).join('');
+  list.innerHTML=pending.map(s=>`<article class="suggestion-row" data-suggestion="${esc(s.id)}"><div class="suggestion-info"><span class="suggestion-label">NEAR-GOAL PLAY · NEEDS REVIEW</span><h3>${esc(s.title)}</h3><p>${formatTime(s.start+currentMedia.offset)}–${formatTime(s.end+currentMedia.offset)} · ${esc(s.evidence)}</p></div><div class="suggestion-actions"><button class="button button-outline" data-suggestion-action="replay">${icon('play')}Replay</button><button class="button button-outline" data-suggestion-action="export">Export clip</button><button class="button button-primary" data-suggestion-action="classify">Classify event</button><button class="text-button" data-suggestion-action="dismiss">Dismiss</button></div></article>`).join('');
 }
 $('goal-coverage').onclick=event=>{
   const recovery=event.target.closest('[data-recovery-time]');
@@ -354,10 +355,67 @@ $('suggestion-list').onclick=event=>{
   const button=event.target.closest('[data-suggestion-action]');if(!button)return;
   const id=button.closest('[data-suggestion]').dataset.suggestion;
   const suggestion=analysis?.suggestions.find(s=>s.id===id);if(!suggestion)return;
+  if(button.dataset.suggestionAction==='export'){openShortClipExport('suggestions','suggestion-'+id);return;}
   if(button.dataset.suggestionAction==='dismiss'){dismissed.add(id);saveDismissed();renderSuggestions();return;}
   if(button.dataset.suggestionAction==='replay'){video.currentTime=suggestion.start;replayEnd=suggestion.end;video.play().catch(()=>{});$('studio').scrollIntoView({behavior:'smooth'});return;}
   openEvent('');if(!dialog.open)return;
   activeSuggestionId=id;$('event-type').value='';$('event-team').value='';$('event-time').value=formatTime(suggestion.time+currentMedia.offset);$('event-note').value='Reviewed local YOLO near-goal candidate. '+suggestion.evidence;updateForm();$('dialog-eyebrow').textContent='REVIEW SUGGESTION';$('event-type').focus();
+};
+
+const clipDialog=$('clip-export-dialog');
+let clipContext=null,clipCandidates=[],clipSelection=new Set(),clipBusy=false,clipController=null;
+function plannedClips(mode){return planClipCandidates({...clipContext,mode,length:Number($('clip-export-length').value)});}
+function updateClipControls(){
+  const selected=clipCandidates.filter(c=>clipSelection.has(c.id));
+  $('clip-selection-summary').textContent=`${selected.length} of ${clipCandidates.length} selected · up to 12 per export`;
+  $('clip-select-first').textContent=clipCandidates.length>12?'Select first 12':'Select all';
+  $('download-clips').disabled=clipBusy||!selected.length||selected.length>12;
+  $('download-clips').textContent=clipBusy?'Preparing clips…':selected.length>1?`Download ${selected.length} clips (ZIP)`:'Download MP4';
+  for(const id of ['clip-export-mode','clip-export-length','clip-export-quality','clip-select-first','clip-clear'])$(id).disabled=clipBusy;
+  document.querySelectorAll('#clip-export-list input').forEach(input=>input.disabled=clipBusy);
+}
+function renderClipCandidates(reset=true,onlyId=null){
+  clipCandidates=plannedClips($('clip-export-mode').value);
+  clipSelection=reset?new Set(onlyId?clipCandidates.filter(c=>c.id===onlyId).map(c=>c.id):clipCandidates.slice(0,12).map(c=>c.id)):new Set([...clipSelection].filter(id=>clipCandidates.some(c=>c.id===id)));
+  $('clip-export-list').innerHTML=clipCandidates.length?clipCandidates.map(c=>`<label class="clip-choice"><input type="checkbox" value="${esc(c.id)}" ${clipSelection.has(c.id)?'checked':''}><span><strong>${esc(c.title)}</strong><small>Clip ${formatTime(c.start)}–${formatTime(c.end)} · recording ${formatTime(c.start+clipContext.offset)}–${formatTime(c.end+clipContext.offset)}</small><small>${esc(c.detail)}</small></span></label>`).join(''):'<div class="clip-export-empty">No moments available in this category. Choose Current playhead to export a missed detection.</div>';
+  $('clip-export-error').textContent='';updateClipControls();
+}
+function openShortClipExport(mode=null,onlyId=null){
+  if(clipBusy)return notify('An export is still finishing. Please wait.');
+  if(!currentMedia||!Number.isFinite(video.duration))return notify('Wait for the recording to load before exporting.');
+  video.pause();replayEnd=null;
+  clipContext={mediaId:currentMedia.id,label:currentMedia.label,offset:currentMedia.offset,duration:video.duration,time:video.currentTime,events:[...events],analysis:analysis?.status==='complete'?analysis:null};
+  $('clip-export-length').value='15';$('clip-export-quality').value='compact';$('clip-export-status').textContent='';
+  for(const option of $('clip-export-mode').options){const labels={suggestions:'Near-goal suggestions',balls:'Ball-detection samples',events:'Tagged events',current:'Current playhead'};option.textContent=`${labels[option.value]} (${plannedClips(option.value).length})`;}
+  $('clip-export-mode').value=mode||(plannedClips('suggestions').length?'suggestions':'current');
+  renderClipCandidates(true,onlyId);clipDialog.showModal();
+}
+$('export-short-clips').onclick=()=>openShortClipExport();
+$('close-clip-export').onclick=$('cancel-clip-export').onclick=()=>clipDialog.close();
+clipDialog.addEventListener('close',()=>{if(clipController)clipController.abort();});
+$('clip-export-mode').onchange=()=>renderClipCandidates();
+$('clip-export-length').onchange=()=>renderClipCandidates(false);
+$('clip-select-first').onclick=()=>{clipSelection=new Set(clipCandidates.slice(0,12).map(c=>c.id));document.querySelectorAll('#clip-export-list input').forEach(input=>input.checked=clipSelection.has(input.value));updateClipControls();};
+$('clip-clear').onclick=()=>{clipSelection.clear();document.querySelectorAll('#clip-export-list input').forEach(input=>input.checked=false);updateClipControls();};
+$('clip-export-list').onchange=event=>{
+  const input=event.target.closest('input[type="checkbox"]');if(!input)return;
+  if(input.checked&&clipSelection.size>=12){input.checked=false;$('clip-export-error').textContent='Export up to 12 clips at a time.';return;}
+  if(input.checked)clipSelection.add(input.value);else clipSelection.delete(input.value);
+  $('clip-export-error').textContent='';updateClipControls();
+};
+$('clip-export-form').onsubmit=async event=>{
+  event.preventDefault();if(clipBusy||!clipContext)return;
+  const selected=clipCandidates.filter(c=>clipSelection.has(c.id));if(!selected.length)return;
+  const request={mediaId:clipContext.mediaId,mode:$('clip-export-mode').value,quality:$('clip-export-quality').value,clips:selected.map(c=>({start:c.start,end:c.end}))};
+  clipBusy=true;clipController=new AbortController();const controller=clipController;
+  $('clip-export-status').textContent=`Preparing ${selected.length} ${selected.length===1?'clip':'clips'} locally. The download starts when ready; Cancel stops the export.`;$('clip-export-error').textContent='';updateClipControls();
+  try{
+    const response=await fetch('/api/clips',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(request),signal:controller.signal});
+    if(!response.ok){const data=await response.json();throw Error(data.error||'Clip export failed.');}
+    const filename=response.headers.get('Content-Disposition')?.match(/filename="([^"]+)"/)?.[1]||(selected.length===1?'touchline-clip.mp4':'touchline-clips.zip');
+    download(await response.blob(),filename);clipBusy=false;clipController=null;clipDialog.close();notify(`${selected.length===1?'Your clip is':'Your clips are'} ready to download.`);
+  }catch(error){if(controller.signal.aborted)notify('Clip export canceled.');else{$('clip-export-error').textContent=error.message;$('clip-export-status').textContent='';}}
+  finally{clipBusy=false;if(clipController===controller)clipController=null;updateClipControls();}
 };
 
 async function initialize(){

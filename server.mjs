@@ -5,6 +5,8 @@ import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {spawn} from 'node:child_process';
+import {pipeline} from 'node:stream/promises';
+import {createClipBundle} from './clip-bundle.mjs';
 import {parseRange, normalizeScan} from './server-utils.mjs';
 
 const root = path.dirname(fileURLToPath(import.meta.url));
@@ -18,7 +20,7 @@ const media = [
   {id:'tryout', label:'YOLO trial · 15:00–17:00', path:path.join(root,'analysis/fvu-vs-ac-florida-15m-to-17m-upload.mp4'),offset:900},
   {id:'tracking',label:'Player tracking test · 15:36–16:00',path:path.join(root,'analysis/local-tracking.mp4'),offset:936},
 ];
-const staticFiles = {'/':'index.html','/app.js':'app.js','/styles.css':'styles.css','/domain.js':'domain.js','/goal-setup.js':'goal-setup.js'};
+const staticFiles = {'/':'index.html','/app.js':'app.js','/styles.css':'styles.css','/domain.js':'domain.js','/goal-setup.js':'goal-setup.js','/clip-export.js':'clip-export.js'};
 const types = {'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8'};
 function json(res,status,data) {res.writeHead(status,{'Content-Type':'application/json','Cache-Control':'no-store'});res.end(JSON.stringify(data));}
 let rendering = false;
@@ -76,6 +78,24 @@ const server = http.createServer(async(req,res)=>{
       if(req.method==='HEAD')return res.end();
       const stream=createReadStream(item.path,{start,end});
       stream.on('error',()=>res.destroy());res.on('close',()=>stream.destroy());stream.pipe(res);return;
+    }
+    if(url.pathname==='/api/clips' && req.method==='POST'){
+      if(req.headers['content-type']!=='application/json')return json(res,415,{error:'Expected JSON.'});
+      if(rendering)return json(res,409,{error:'A clip export is already running. Wait for it to finish.'});
+      let body='';for await(const chunk of req){body+=chunk;if(body.length>32768)return json(res,413,{error:'Request too large.'});}
+      let input;try{input=JSON.parse(body);}catch{return json(res,400,{error:'Invalid JSON.'});}
+      const item=media.find(m=>m.id===input?.mediaId);if(!item)return json(res,400,{error:'Choose an available recording.'});
+      if(!Array.isArray(input.clips)||input.clips.length<1||input.clips.length>12)return json(res,400,{error:'Select between 1 and 12 short clips.'});
+      try{await stat(item.path);}catch{return json(res,404,{error:'Source recording not found.'});}
+      const controller=new AbortController();const timer=setTimeout(()=>controller.abort(),300000);let artifact;
+      res.once('close',()=>{if(!res.writableEnded)controller.abort();});rendering=true;
+      try{
+        artifact=await createClipBundle(item,input,controller.signal);
+        res.writeHead(200,{'Content-Type':artifact.mime,'Content-Disposition':`attachment; filename="${artifact.filename}"`,'Content-Length':artifact.size,'Cache-Control':'no-store'});
+        await pipeline(createReadStream(artifact.file),res);
+      }catch(error){if(!res.destroyed&&!res.headersSent)json(res,400,{error:error.message});else if(!res.destroyed)res.destroy();}
+      finally{clearTimeout(timer);rendering=false;if(artifact)await artifact.cleanup();}
+      return;
     }
     if(url.pathname==='/api/clip' && req.method==='POST') {
       if(req.headers['content-type']!=='application/json')return json(res,415,{error:'Expected JSON.'});

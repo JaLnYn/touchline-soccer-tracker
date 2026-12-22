@@ -11,13 +11,24 @@ A local soccer video review studio with player contributions, match stats, and e
 - YOLO ball detection and appearance-based goal reacquisition after camera changes.
 - Near-goal suggestions with replay, classification, dismissal, and coverage reporting.
 - Goals, assists, fouls, per-player totals, and corner-to-goal conversion.
-- Editable event timeline, deletion with undo, and MP4 highlight export.
+- Editable event timeline, deletion with undo, and MP4/ZIP short-clip export.
 - Browser-local saving, JSON backup/restore, and CSV export.
 - Responsive desktop and mobile layouts.
 
 ## Quick start
 
-Requires **Node.js 20+**. MP4 highlight export requires **FFmpeg** on your PATH. The Node application uses built-in modules; there are no npm dependencies to install.
+Requires **Node.js 20+**, **Git**, and a local MP4 recording. Clip exports additionally require **FFmpeg** (including `ffprobe`); exporting multiple clips requires `zip`. The Node application uses built-in modules; there are no npm dependencies to install.
+
+On macOS, with [Homebrew](https://brew.sh/) installed:
+
+```sh
+brew install node ffmpeg python@3.12
+node --version
+ffmpeg -version
+python3.12 --version
+```
+
+Python is needed only for the optional detector. On Linux, install equivalent tools using your distribution's package manager; the commands below assume macOS or a Unix-style shell.
 
 ```sh
 git clone https://github.com/JaLnYn/touchline-soccer-tracker.git
@@ -27,7 +38,21 @@ MATCH_VIDEO='/absolute/path/to/your-recording.mp4' npm start
 
 Open **http://127.0.0.1:5173**. The server binds only to the local loopback interface.
 
-Alternatively, copy `touchline.local.example.json` to `touchline.local.json`, update the video path, and run `npm start`. The local config is ignored by Git. `MATCH_VIDEO` takes precedence over that setting. Without either, the app looks for `videos/match.mp4`.
+To save your recording path between runs:
+
+```sh
+cp touchline.local.example.json touchline.local.json
+```
+
+Edit `touchline.local.json` to point at your recording:
+
+```json
+{
+  "matchVideo": "/absolute/path/to/your-recording.mp4"
+}
+```
+
+Then run `npm start`. Restart the server after changing this path. The local config is ignored by Git. `MATCH_VIDEO` takes precedence over that setting. Without either, the app looks for `videos/match.mp4`.
 
 Use `PORT=5174 npm start` if port 5173 is occupied. Recordings, sample clips, model weights, generated analysis, and computer-specific settings are not included in this repository. The example match/team labels can be changed in `public/index.html` and `public/app.js`.
 
@@ -36,13 +61,15 @@ Use `PORT=5174 npm start` if port 5173 is occupied. Recordings, sample clips, mo
 Manual tagging and playback work without Python. Near-goal scans additionally require **Python 3.12**, the Python dependencies, and YOLO11n weights. The following setup was tested on Apple Silicon macOS with Node 24; commands assume a Unix-style virtual environment.
 
 ```sh
-python3 -m venv .venv
+python3.12 -m venv .venv
 .venv/bin/pip install -r analysis/requirements-tracking.txt
 mkdir -p .cache/models
 curl -L --fail https://github.com/ultralytics/assets/releases/download/v8.3.0/yolo11n.pt -o .cache/models/yolo11n.pt
 ```
 
-Dependencies and model weights retain their respective upstream licenses.
+Start the app with `npm start` after setup, or restart it if it is already running. The worker uses `.venv/bin/python` automatically; activating the virtual environment is unnecessary. The weights must be at `.cache/models/yolo11n.pt`.
+
+Scans run on your CPU and have **no API charges**. A GPU, API key, and hosted service are not required. Processing time depends on your machine and scan length; start with a 30–60 second range. Dependencies and model weights retain their respective upstream licenses.
 
 ## How to use it
 
@@ -58,6 +85,19 @@ The **saved example marks** button applies only to the optional project sample c
 For manual tags, expand **Open manual tagging** or use **G** (goal), **C** (corner), and **F** (foul). **Space** plays/pauses; **left/right arrows** seek five seconds. Toolbar buttons seek ten seconds. Shortcuts are disabled in forms.
 
 Goal and foul tags accept player names or jersey numbers. A goal can have one assister and can link to an earlier corner for the same team. Click a timeline timestamp to replay the event; use its download icon to export up to ten seconds before and after it.
+
+## Export short clips
+
+Click **Export short clips** below the video, or **Export clip** on a near-goal suggestion. Choose:
+
+- **Near-goal suggestions** from the last completed scan.
+- **Ball-detection samples**, grouped from nearby frames with candidate ball detections.
+- **Tagged events** you have reviewed.
+- **Current playhead**, useful for capturing cases where the ball was missed. This works without running a scan.
+
+Choose 5, 10, 15, 20, or 30 seconds and select up to 12 clips. Compact exports use up to 720p at 15 fps for smaller uploads; Source detail retains source resolution and frame rate with H.264 re-encoding. A single clip downloads as MP4. Multiple clips download as a ZIP with a `clips.json` timestamp manifest; this additionally requires the `zip` command on PATH (available by default on macOS).
+
+Exports contain source footage without burned-in detector boxes. Separate ball samples can overlap; select the moments you want to share. Exports run locally, can be canceled, and do not add or confirm any event tags.
 
 ## What the detector does
 
@@ -80,6 +120,23 @@ Events, goal references, scan ranges, dismissals, and playback position are save
 When changing to an unrelated recording, use a distinct media ID in `server.mjs`, or export and clear the previous browser data for that ID. Recordings are currently configured locally rather than uploaded through the browser.
 
 The server exposes configured videos and app assets only. Clip exports use temporary files removed after export. The optional Google Fonts stylesheet makes a font request; system-font fallbacks work offline.
+
+## Troubleshooting
+
+- **Recording is missing:** check the absolute path and that the file exists on this computer. Restart after changing `touchline.local.json` or `MATCH_VIDEO`.
+- **Port 5173 is busy:** stop the previous server with Ctrl+C, or run `PORT=5174 npm start` and open that port.
+- **Local YOLO setup is missing:** complete the detector setup above from the project directory. Both `.venv/bin/python` and `.cache/models/yolo11n.pt` must exist.
+- **Clip export fails:** check `ffmpeg -version`, `ffprobe -version`, and, for bundles, `zip -v`. Keep the server terminal open to see errors.
+- **Goal boxes disappear or the ball is missed:** the system only draws saved detections where a scan found a match. Add reference views and scan again. A tiny, blurred, or hidden ball may remain undetected; export a source-detail clip for inspection.
+- **No near-goal suggestions:** check the tracked-time coverage. Missing coverage is unknown activity; manually tag events you can verify.
+
+## Alternate tracking project
+
+[keith-anguzu/soccer-video-tracking](https://github.com/keith-anguzu/soccer-video-tracking) is a separate project worth exploring for **player tracking, jersey-color team grouping, movement summaries, and experimental ball/possession analysis**. Its setup instructions are in [its README](https://github.com/keith-anguzu/soccer-video-tracking#readme).
+
+It is **not integrated into Touchline**, and we have not tested it on this project's footage. Its default model is also YOLO11n; filtering ball jumps does not recover balls the detector misses. Its pitch-distance calibration assumes a fixed camera view, which needs adaptation for Veo exports that pan or zoom. It does not provide automatic goal, assist, corner, or foul classification.
+
+A useful next experiment is to export the same short clip from Touchline and compare its player and ball tracking before considering integration.
 
 ## Tests
 
