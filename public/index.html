@@ -9,12 +9,12 @@
   <a class="nav-item active" href="#studio"><span data-icon="video"></span>Match studio<span class="nav-count">01</span></a>
   <a class="nav-item" href="#events"><span data-icon="list"></span>Event timeline</a>
   <a class="nav-item" href="#players"><span data-icon="users"></span>Player stats</a>
-  <div class="sidebar-bottom"><div class="local-indicator"><i></i> Running locally</div><p>Your footage stays on this computer. Your tags stay in this browser.</p><div class="profile"><span>YOU</span><div>My review space<small>Local edition · v1.0</small></div></div></div>
+  <div class="sidebar-bottom"><div class="local-indicator"><i></i> Running locally</div><p>Local scans stay on this computer. AI analysis uploads your selected clip to OpenAI. Tags stay in this browser.</p><div class="profile"><span>YOU</span><div>My review space<small>Local edition · v1.0</small></div></div></div>
 </aside>
 <div class="app-shell">
   <header class="topbar"><div><span class="crumb">Workspace</span><span class="slash">/</span>Match studio</div><div class="topbar-right"><span id="save-status" class="saved"><i></i>Ready to review</span><button class="button button-small button-outline" id="export-json"><span data-icon="download"></span>Export data</button></div></header>
   <main id="studio">
-    <section class="page-heading"><div><div class="eyebrow">YOUR GAME. EVERY DETAIL.</div><h1>Match studio<span class="heading-dot">.</span></h1><p>Mark the goal areas. Find nearby plays. Review the moments.</p></div><span class="edition"><span data-icon="spark"></span>Human-reviewed stats</span></section>
+    <section class="page-heading"><div><div class="eyebrow">YOUR GAME. EVERY DETAIL.</div><h1>Match studio<span class="heading-dot">.</span></h1><p>Analyze a short clip with AI, or mark goal areas for a local scan. Review the moments.</p></div><a class="button button-outline" href="#ai-analysis">Analyze with AI ↓</a><span class="edition"><span data-icon="spark"></span>Human-reviewed stats</span></section>
     <section class="match-bar"><div class="match-title"><span class="match-crest">FVU</span><div><h2>FVU U19 <span>vs</span> AC Florida</h2><p>December 4, 2026 <span>·</span> Boys U19 <span>·</span> Veo recording</p></div></div><div class="match-score"><span id="home-score">0</span><b>:</b><span id="away-score">0</span><small>TAGGED GOALS</small></div></section>
     <section class="workflow-guide" aria-label="How to use Touchline">
       <div class="workflow-intro"><strong>Start here</strong><span>Four steps to your first review</span></div>
@@ -45,6 +45,10 @@
         </div>
       </section>
     </div>
+    <section id="ai-analysis" class="panel detector-panel">
+      <div class="panel-heading"><div><h2>Analyze a short clip with AI</h2><p class="panel-subtitle">Astra 6.3 · goals, assists, corners, possible fouls, and passes. No goal boxes needed.</p></div><span class="mini-badge">OPENAI · PAID API</span></div>
+      <form id="ai-form" class="setup-body"><div class="scan-range"><label>From (clip time)<input id="ai-start" value="00:00" placeholder="00:00" required></label><span>→</span><label>To (clip time)<input id="ai-end" value="00:15" placeholder="00:15" required></label></div><button id="ai-use-playhead" type="button" class="text-button">Use 15 seconds from the current playhead</button><label>Team and player descriptions (optional)<textarea id="ai-context" maxlength="2000" rows="2" placeholder="Example: Home/FVU wears black; Away/AC Florida wears white. Focus on black jersey #4."></textarea></label><p>This uploads only the selected segment to OpenAI and incurs API charges. Limit: 30 seconds. Source detail is preserved. We attempt to delete the upload afterward. Canceling may still incur charges.</p><div class="event-actions"><button id="ai-run" class="button button-primary" type="submit">Send clip to Astra</button><button id="ai-cancel" class="button button-outline" type="button" hidden>Cancel</button></div><p id="ai-status" role="status" aria-live="polite">Checking API setup…</p></form><div id="ai-results" class="setup-body"></div>
+    </section>
     <section id="detector" class="panel detector-panel">
       <div class="panel-heading"><div><h2><span data-icon="spark"></span>4. Review near-goal moments</h2><p class="panel-subtitle">Replay a suggestion. Classify it only after checking the play.</p></div><span class="team-pill" id="scan-result-badge">READY WHEN YOU ARE</span></div>
       <div class="detector-controls"><p id="scan-status" class="detector-help" role="status" aria-live="polite">Mark a goal area above, choose your scan range, then click Find near-goal moments.</p><progress id="scan-progress" max="100" value="0" hidden aria-label="Scan progress"></progress><div id="goal-coverage"></div></div>

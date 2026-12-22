@@ -1,3 +1,4 @@
+import {initializeAIReview} from './ai-review.js';
 import {planClipCandidates} from './clip-export.js';
 import {emptyGoals,cleanSavedGoals,addGoalMark,makeScanRequest,readBackupSetup,toClipRange,describeGoalOverlay} from './goal-setup.js';
 import {formatTime,parseTime,eligibleCorners,totals,playerTotals,validateEvent,validateImport} from './domain.js';
@@ -64,7 +65,7 @@ function setMedia(id){
   $('recording-offset').textContent=currentMedia.offset?`Recording +${formatTime(currentMedia.offset)}`:'';
   $('save-status').innerHTML='<i></i>Saved in this browser';
   try{localStorage.setItem('touchline:last-media',id);}catch{}
-  refreshAnalysis();
+  aiReview.mediaChanged();refreshAnalysis();
 }
 video.addEventListener('loadedmetadata',()=>{
   $('duration').textContent=formatTime(video.duration);$('video-placeholder').hidden=true;
@@ -73,7 +74,7 @@ video.addEventListener('loadedmetadata',()=>{
   videoReady=true;
   if(!$('scan-start').value)$('scan-start').value='00:00';
   if(!$('scan-end').value)$('scan-end').value=formatTime(Math.min(300,Math.floor(video.duration)));
-  video.playbackRate=Number($('speed').value);updateTime();renderSetup();
+  aiReview.mediaChanged();video.playbackRate=Number($('speed').value);updateTime();renderSetup();
 });
 video.addEventListener('error',()=>{$('video-placeholder').hidden=false;$('video-placeholder').innerHTML=`<span>${icon('video')}</span><strong>Couldn’t open this recording</strong><p>Try another recording, or check the file is still available.</p>`;});
 function updateTime(){
@@ -422,4 +423,8 @@ async function initialize(){
   try{const response=await fetch('/api/media');if(!response.ok)throw Error();media=await response.json();if(!media.length)throw Error('No local recordings found. Set MATCH_VIDEO when starting the server.');$('media-select').innerHTML=media.map(m=>`<option value="${m.id}">${esc(m.label)}</option>`).join('');let chosen='practice';try{chosen=localStorage.getItem('touchline:last-media')||chosen;}catch{};chosen=new URLSearchParams(location.search).get('media')||chosen;if(!media.some(m=>m.id===chosen))chosen=media[0].id;$('media-select').value=chosen;setMedia(chosen);}
   catch(error){$('video-placeholder').innerHTML=`<span>${icon('video')}</span><strong>No recording available</strong><p>${esc(error.message||'Check the local server is running, then refresh.')}</p>`;notify('Could not load local recordings. See the setup guide.');}
 }
+const aiReview=initializeAIReview({getMedia:()=>currentMedia,getVideo:()=>video,notify,reviewEvent:item=>{
+  openEvent(item.type,{type:item.type,time:item.time,player:item.player,assist:item.assist,note:`AI ${item.confidence}: ${item.evidence}`.slice(0,1000)});
+  $('event-team').value=item.team==='unknown'?'':item.team;updateCornerOptions();
+}});
 initialize();

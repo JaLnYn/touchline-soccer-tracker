@@ -1,3 +1,4 @@
+import {analyzeClip,validateAIRequest} from './ai-analysis.mjs';
 import http from 'node:http';
 import {createReadStream} from 'node:fs';
 import {stat, readFile, mkdtemp, rm, mkdir, writeFile} from 'node:fs/promises';
@@ -8,6 +9,8 @@ import {spawn} from 'node:child_process';
 import {pipeline} from 'node:stream/promises';
 import {createClipBundle} from './clip-bundle.mjs';
 import {parseRange, normalizeScan} from './server-utils.mjs';
+
+try{process.loadEnvFile();}catch(error){if(error.code!=='ENOENT')throw error;}
 
 const root = path.dirname(fileURLToPath(import.meta.url));
 const port = Number(process.env.PORT || 5173);
@@ -20,12 +23,13 @@ const media = [
   {id:'tryout', label:'YOLO trial · 15:00–17:00', path:path.join(root,'analysis/fvu-vs-ac-florida-15m-to-17m-upload.mp4'),offset:900},
   {id:'tracking',label:'Player tracking test · 15:36–16:00',path:path.join(root,'analysis/local-tracking.mp4'),offset:936},
 ];
-const staticFiles = {'/':'index.html','/app.js':'app.js','/styles.css':'styles.css','/domain.js':'domain.js','/goal-setup.js':'goal-setup.js','/clip-export.js':'clip-export.js'};
+const staticFiles = {'/':'index.html','/app.js':'app.js','/styles.css':'styles.css','/domain.js':'domain.js','/goal-setup.js':'goal-setup.js','/clip-export.js':'clip-export.js','/ai-review.js':'ai-review.js'};
 const types = {'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8'};
 function json(res,status,data) {res.writeHead(status,{'Content-Type':'application/json','Cache-Control':'no-store'});res.end(JSON.stringify(data));}
 let rendering = false;
 const jobs=new Map();
 let scanBusy=false;
+let aiBusy=false;
 const server = http.createServer(async(req,res)=>{
   try {
     const url = new URL(req.url,'http://localhost');
@@ -35,6 +39,24 @@ const server = http.createServer(async(req,res)=>{
       const available=[];
       for(const item of media) {try {const s=await stat(item.path);if(s.isFile()) available.push({id:item.id,label:item.label,offset:item.offset,size:s.size});}catch{}}
       return json(res,200,available);
+    }
+    if(url.pathname==='/api/ai/config'&&req.method==='GET')return json(res,200,{configured:!!process.env.OPENAI_API_KEY,model:'gpt-6.3-astra'});
+    const aiResultMatch=url.pathname.match(/^\/api\/ai\/result\/(match|sample|tracking|tryout|practice)$/);
+    if(aiResultMatch&&req.method==='GET'){
+      try{return json(res,200,JSON.parse(await readFile(path.join(root,'.cache/analysis',`${aiResultMatch[1]}-ai.json`),'utf8')));}catch{return json(res,200,null);}
+    }
+    if(url.pathname==='/api/ai/analyze'&&req.method==='POST'){
+      if(req.headers['content-type']!=='application/json')return json(res,415,{error:'Expected JSON.'});
+      if(aiBusy)return json(res,409,{error:'An AI analysis is already running.'});
+      if(!process.env.OPENAI_API_KEY)return json(res,503,{error:'Set OPENAI_API_KEY in your local .env file and restart the server.'});
+      let body='';for await(const chunk of req){body+=chunk;if(body.length>8192)return json(res,413,{error:'Request too large.'});}
+      let input;try{input=JSON.parse(body);validateAIRequest(input);}catch(error){return json(res,400,{error:error instanceof SyntaxError?'Invalid JSON.':error.message});}
+      const item=media.find(m=>m.id===input.mediaId);if(!item)return json(res,400,{error:'Choose a configured recording.'});
+      const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),300000);aiBusy=true;
+      res.once('close',()=>{if(!res.writableEnded)controller.abort();});
+      try{const result=await analyzeClip(item,input,{key:process.env.OPENAI_API_KEY,signal:controller.signal});await mkdir(path.join(root,'.cache/analysis'),{recursive:true});await writeFile(path.join(root,'.cache/analysis',`${item.id}-ai.json`),JSON.stringify(result));if(!res.destroyed)json(res,200,result);}
+      catch(error){if(!res.destroyed)json(res,400,{error:controller.signal.aborted?'Analysis canceled or timed out. An API charge may still apply.':error.message});}
+      finally{clearTimeout(timer);aiBusy=false;}return;
     }
     const analysisMatch=url.pathname.match(/^\/api\/analysis\/(match|sample|tracking|tryout|practice)$/);
     if(analysisMatch && req.method==='GET'){
