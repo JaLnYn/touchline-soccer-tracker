@@ -26,3 +26,6 @@ analysis/*.json
 analysis/*-review.md
 analysis/sample-review.md
 analysis/build_tracking_review.py
+
+# Public compressed README demo (original recordings remain ignored)
+!docs/demo.mp4

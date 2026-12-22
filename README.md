@@ -4,6 +4,12 @@ Upload a soccer video, select a short segment, and get AI event suggestions with
 
 **This is a review prototype, not live tracking or verified automatic match statistics.** Drawing a goal box saves a reference image. **Find moments** processes a selected video range; playback then displays saved detections. Goals, assists, corners, and fouls enter the statistics only after human review.
 
+## Demo
+
+[![Watch the Touchline demo: upload a clip, analyze it, and review player contributions](docs/demo-preview.jpg)](https://github.com/JaLnYn/touchline-soccer-tracker/blob/main/docs/demo.mp4)
+
+[Watch the demo](https://github.com/JaLnYn/touchline-soccer-tracker/blob/main/docs/demo.mp4) · 72 seconds · silent MP4 · 1.9 MB.
+
 ## Features
 
 - Video picker and drag-and-drop upload, clip preview, and timestamped AI results.
