@@ -1,12 +1,13 @@
 # Touchline
 
-A local soccer video review studio with player contributions, match stats, and experimental near-goal detection. The app runs on your computer. Manual tagging and local YOLO scans need no API key; optional Astra video analysis uploads a selected short clip to OpenAI and uses paid API credits.
+Upload a soccer video, select a short segment, and get AI event suggestions with timestamps and evidence. Review scoring plays, passes, corners, and possible fouls in one place. The app runs on your computer. Manual tagging and local YOLO scans need no API key; optional Astra video analysis uploads a selected short clip to OpenAI and uses paid API credits.
 
 **This is a review prototype, not live tracking or verified automatic match statistics.** Drawing a goal box saves a reference image. **Find moments** processes a selected video range; playback then displays saved detections. Goals, assists, corners, and fouls enter the statistics only after human review.
 
 ## Features
 
-- Local MP4 playback with seeking, playback speed, and keyboard shortcuts.
+- Video picker and drag-and-drop upload, clip preview, and timestamped AI results.
+- Local video playback with seeking, playback speed, and keyboard shortcuts.
 - Goal A / Goal B reference selection, including multiple views of each goal.
 - YOLO ball detection and appearance-based goal reacquisition after camera changes.
 - Near-goal suggestions with replay, classification, dismissal, and coverage reporting.
@@ -17,7 +18,7 @@ A local soccer video review studio with player contributions, match stats, and e
 
 ## Quick start
 
-Requires **Node.js 20.12+**, **Git**, and a local MP4 recording. Clip exports additionally require **FFmpeg** (including `ffprobe`); exporting multiple clips requires `zip`. The Node application uses built-in modules; there are no npm dependencies to install.
+Requires **Node.js 20.12+**, **Git**, a local video, and **FFmpeg** (including `ffprobe`) for video validation and clip processing; exporting multiple clips requires `zip`. The Node application uses built-in modules; there are no npm dependencies to install.
 
 On macOS, with [Homebrew](https://brew.sh/) installed:
 
@@ -33,39 +34,25 @@ Python is needed only for the optional detector. On Linux, install equivalent to
 ```sh
 git clone https://github.com/JaLnYn/touchline-soccer-tracker.git
 cd touchline-soccer-tracker
-MATCH_VIDEO='/absolute/path/to/your-recording.mp4' npm start
+npm start
 ```
 
 Open **http://127.0.0.1:5173**. The server binds only to the local loopback interface.
 
-To save your recording path between runs:
+Click **Choose video**, or drop an MP4, MOV, or WebM onto the upload area. MP4/H.264 is recommended for browser compatibility. Local uploads are limited to 8 GB. They are streamed to a temporary local directory, not held entirely in memory. The temporary directory is removed when the server stops normally. There is no saved-recordings list or automatic restore; choose a file each time you open the app. A forced process kill may leave temporary files in the operating system's temp directory.
 
-```sh
-cp touchline.local.example.json touchline.local.json
-```
-
-Edit `touchline.local.json` to point at your recording:
-
-```json
-{
-  "matchVideo": "/absolute/path/to/your-recording.mp4"
-}
-```
-
-Then run `npm start`. Restart the server after changing this path. The local config is ignored by Git. `MATCH_VIDEO` takes precedence over that setting. Without either, the app looks for `videos/match.mp4`.
-
-Use `PORT=5174 npm start` if port 5173 is occupied. Recordings, sample clips, model weights, generated analysis, and computer-specific settings are not included in this repository. The example match/team labels can be changed in `public/index.html` and `public/app.js`.
+Use `PORT=5174 npm start` if port 5173 is occupied. Recordings, model weights, generated analysis, and computer-specific settings are not included in this repository.
 
 ## Analyze a short clip with GPT-6.3 Astra
 
 This option sends a real video clip to the [OpenAI video-understanding API](https://developers.openai.com/api/docs/guides/tools-video-understanding). No Python, YOLO, goal boxes, or GPU are required. You need FFmpeg/ffprobe, an OpenAI API key, access to `gpt-6.3-astra`, and API billing/credits. API usage is billed separately from ChatGPT.
 
 1. Copy `.env.example` to `.env`, and edit `.env` locally to add your key. Never commit or paste the key into the browser.
-2. Restart `npm start`, open the app, and click **Analyze with AI**.
-3. Choose a start/end using the player clock, up to **30 seconds**, or use **15 seconds from the current playhead**.
-4. Describe home/away shirt colors and any player of interest. Example: `Home wears black; away wears light blue; focus on black #4`. Leave identities unknown when unclear.
-5. Click **Send clip to Astra**. This action uploads that segment and incurs API charges. The app keeps source resolution/frame rate and limits uploads to 100 MB.
-6. Review timestamped suggestions for passes, goals, corners, and possible fouls. Goal entries can include an assister and a possible corner link. **Review & tag** opens the existing tagging form for goals/corners/fouls; choose the team and verify before saving. Link the reviewed corner in the goal form when appropriate.
+2. Restart `npm start`, open the app, and use **Choose video** or drag and drop your recording.
+3. Videos up to 30 seconds default to the whole clip (rounded down to whole seconds). For longer recordings, choose a start/end using the player clock, up to **30 seconds**, or use **Start at playhead**. Use **Preview selected clip** to check the segment before paying for analysis.
+4. Expand **Add team colors or a player** to describe home/away shirt colors and any player of interest. Example: `Home wears black; away wears light blue; focus on black #4`. Leave identities unknown when unclear.
+5. Click **Analyze [N]-second clip**. This action uploads that segment and incurs API charges. The app keeps source resolution/frame rate and limits uploads to 100 MB.
+6. Review timestamped suggestions for passes, goals, corners, and possible fouls. Goal entries can include an assister and a possible corner link. **Review & save** opens the existing tagging form for goals/corners/fouls; choose the team and verify before saving. Link the reviewed corner in the goal form when appropriate.
 
 ```sh
 cp .env.example .env
@@ -75,7 +62,7 @@ npm start
 
 The server reads `OPENAI_API_KEY` from `.env` or its environment and never sends it to the browser. One button action trims the segment, uploads it via the Files API, makes one Responses API analysis request with native `video_read`, and attempts to delete the uploaded file in a cleanup step. Cleanup failure is shown on returned results; check OpenAI Files if needed. Canceling or timing out can still incur API charges. There are no automatic paid retries.
 
-The latest successful AI report for each recording is cached locally under `.cache/analysis/` (ignored by Git). **Download AI report** saves JSON, including token usage. Passes remain in the AI report; they do not enter the current confirmed-stat cards. Goals, assists, corners, and fouls only count after you review and save their tags. A short clip cannot establish full-match totals or a full-match corner conversion rate; unseen play remains unknown. Review player descriptions, approximate times, and all decisions before using results in college support material.
+The current file and AI results are available during the running app session. Refreshing starts a new file-selection flow. Use **Download report** to keep JSON, including token usage. No upload catalog is saved. Passes remain in the AI report; they do not enter the current confirmed-stat cards. Goals, assists, corners, and fouls only count after you review and save their tags. A short clip cannot establish full-match totals or a full-match corner conversion rate; unseen play remains unknown. Review player descriptions, approximate times, and all decisions before using results in college support material.
 
 ## Enable the local detector
 
@@ -92,18 +79,18 @@ Start the app with `npm start` after setup, or restart it if it is already runni
 
 Scans run on your CPU and have **no API charges**. A GPU, API key, and hosted service are not required. Processing time depends on your machine and scan length; start with a 30–60 second range. Dependencies and model weights retain their respective upstream licenses.
 
-## How to use it
+## Use the optional local scanner
 
-1. **Choose a recording.** The selector lists configured files that exist locally. The repository includes optional sample-file entries; they appear only when those files exist.
+Open **Local YOLO scanner** below the main results. The video you selected above is also used by this scanner.
+
+1. **Choose a video.** Upload your recording through the main file picker.
 2. **Show each goal once.** Pause with a goal mouth visible, click its **Mark in video** button, and draw around the posts and crossbar. Mark the other end as Goal B when it is visible. Keep A and B tied to the same physical ends, rather than teams. A second goal is optional.
 3. **Choose a range using the video player's clock.** For a five-minute clip, `0:01` to `4:49` means that portion of the clip. Scan ranges are limited to ten minutes. The helper text shows equivalent original-recording timestamps when a clip has an offset.
 4. **Click Find moments and wait.** This starts the local CPU worker. Drawing or pressing Play does not start tracking. Reference images can be before or after the selected scan range, provided they belong to the same recording.
 5. **Review the results.** Replay suggestions and recovery timestamps, then classify an event or dismiss it. Dashed amber boxes are reference selections; solid boxes are detections from the completed scan. The player warns when your current marks differ from the saved result.
 6. **Improve difficult views when needed.** The detector keeps searching after losing a goal. Extra reference views can help with different zoom, angle, or occlusion. The results distinguish located goal time from unmatched intervals.
 
-The **saved example marks** button applies only to the optional project sample clips. They are not general goal coordinates for other recordings.
-
-For manual tags, expand **Open manual tagging** or use **G** (goal), **C** (corner), and **F** (foul). **Space** plays/pauses; **left/right arrows** seek five seconds. Toolbar buttons seek ten seconds. Shortcuts are disabled in forms.
+For manual tags, expand **Confirmed stats & saved tags**, then **Open manual tagging** or use **G** (goal), **C** (corner), and **F** (foul). **Space** plays/pauses; **left/right arrows** seek five seconds. Toolbar buttons seek ten seconds. Shortcuts are disabled in forms.
 
 Goal and foul tags accept player names or jersey numbers. A goal can have one assister and can link to an earlier corner for the same team. Click a timeline timestamp to replay the event; use its download icon to export up to ten seconds before and after it.
 
@@ -136,15 +123,13 @@ Ball detections near an expanded goal rectangle become **review candidates**, no
 - Corner conversion is the number of uniquely linked scoring corners divided by tagged corners. A corner must precede its goal, belong to the same team, and link to at most one goal. With no corners, conversion displays a dash.
 - Deleting a linked corner keeps the goal and removes the link. Undo restores both.
 
-Events, goal references, scan ranges, dismissals, and playback position are saved in this browser's localStorage, scoped by recording ID. Export JSON for a backup; import restores events and, when present, goal setup. CSV is intended for spreadsheets. Clearing browser data, switching browsers/origins, or private browsing can isolate or remove saved data.
+Events, goal references, scan ranges, dismissals, and playback position use browser localStorage during review, scoped by a unique upload ID. Each newly chosen file gets a new ID, so export your data before refreshing or changing files. Export JSON for a backup; import restores events and, when present, goal setup. CSV is intended for spreadsheets. Clearing browser data, switching browsers/origins, or private browsing can isolate or remove saved data.
 
-When changing to an unrelated recording, use a distinct media ID in `server.mjs`, or export and clear the previous browser data for that ID. Recordings are currently configured locally rather than uploaded through the browser.
-
-The server streams configured videos and app assets. The optional AI endpoint uploads selected short clips to OpenAI; local YOLO scans do not upload footage. Clip exports use temporary files removed after export. The optional Google Fonts stylesheet makes a font request; system-font fallbacks work offline.
+The server streams the selected local video and app assets. The optional AI endpoint uploads selected short clips to OpenAI; local YOLO scans do not upload footage. Clip exports use temporary files removed after export. The optional Google Fonts stylesheet makes a font request; system-font fallbacks work offline.
 
 ## Troubleshooting
 
-- **Recording is missing:** check the absolute path and that the file exists on this computer. Restart after changing `touchline.local.json` or `MATCH_VIDEO`.
+- **Video will not load:** choose an MP4/H.264 video and check FFmpeg/ffprobe is installed. Refreshing requires choosing the file again. A failed upload leaves the current selection unchanged.
 - **Port 5173 is busy:** stop the previous server with Ctrl+C, or run `PORT=5174 npm start` and open that port.
 - **Local YOLO setup is missing:** complete the detector setup above from the project directory. Both `.venv/bin/python` and `.cache/models/yolo11n.pt` must exist.
 - **Clip export fails:** check `ffmpeg -version`, `ffprobe -version`, and, for bundles, `zip -v`. Keep the server terminal open to see errors.
@@ -174,6 +159,7 @@ Node tests cover stats, linking, import validation, HTTP byte ranges, goal refer
 public/                     Browser interface and domain logic
 ai-analysis.mjs             Astra video upload, structured events, and cleanup
 clip-bundle.mjs             Bounded MP4/ZIP exports
+media-upload.mjs            Streaming local upload and video validation
 server.mjs                  Local HTTP server, video streaming, clip export, scan jobs
 server-utils.mjs            Range and request validation
 analysis/suggest_local.py   Offline YOLO/proximity worker

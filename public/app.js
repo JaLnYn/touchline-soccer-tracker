@@ -1,3 +1,4 @@
+import {initializeVideoUpload} from './video-upload.js';
 import {initializeAIReview} from './ai-review.js';
 import {planClipCandidates} from './clip-export.js';
 import {emptyGoals,cleanSavedGoals,addGoalMark,makeScanRequest,readBackupSetup,toClipRange,describeGoalOverlay} from './goal-setup.js';
@@ -8,7 +9,7 @@ const icon=name=>`<svg viewBox="0 0 24 24" aria-hidden="true">${paths[name]||pat
 const $=id=>document.getElementById(id);
 document.querySelectorAll('[data-icon]').forEach(el=>el.innerHTML=icon(el.dataset.icon));
 const esc=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const teams={home:'FVU U19',away:'AC Florida'};
+const teams={home:'Home',away:'Away'};
 const video=$('video'), dialog=$('event-dialog');
 let media=[],currentMedia=null,events=[],statsTeam='home',filter='all',editingId=null,replayEnd=null,toastTimer=null,undoAction=null,positionTimer=0;
 let analysis=null,analysisTimer=null,analysisGeneration=0,dismissed=new Set(),activeSuggestionId=null,goals=emptyGoals(),selectingGoal=false,goalStart=null,markingGoalId=null,videoReady=false;
@@ -21,7 +22,7 @@ function persist(){
   try{localStorage.setItem(storageKey(),JSON.stringify({version:1,mediaId:currentMedia.id,events}));$('save-status').innerHTML='<i></i>Saved in this browser';}
   catch{$('save-status').textContent='Not saved — export your data';notify('Browser storage is unavailable. Export JSON to keep your tags.');}
 }
-function commit(){persist();render();}
+function commit(){persist();render();aiReview.tagsChanged();}
 function loadTags(){
   events=[];
   try{const raw=localStorage.getItem(storageKey());if(raw){const stored=JSON.parse(raw);const error=validateImport(stored);if(error)throw Error(error);events=stored.events;}}
@@ -32,7 +33,6 @@ function render(){
   $('stat-goals').textContent=t.goals;$('stat-assists').textContent=t.assists;$('stat-fouls').textContent=t.fouls;
   $('stat-conversion').innerHTML=t.conversion===null?'—':`${t.conversion}<span>%</span>`;
   $('stat-corners').textContent=`${t.converted} ${t.converted===1?'goal':'goals'} from ${t.corners} ${t.corners===1?'corner':'corners'}`;
-  $('home-score').textContent=totals(events,'home').goals;$('away-score').textContent=totals(events,'away').goals;
   $('players-team').textContent=teams[statsTeam];$('event-count').textContent=events.length;
   renderEvents();renderPlayers();renderSuggestions();
   const names=[...new Set(events.flatMap(e=>[e.player,e.assist]).filter(Boolean))];
@@ -64,7 +64,6 @@ function setMedia(id){
   $('video-placeholder').innerHTML=`<span>${icon('video')}</span><strong>Loading your recording</strong><p>Getting the pitch ready…</p>`;
   $('recording-offset').textContent=currentMedia.offset?`Recording +${formatTime(currentMedia.offset)}`:'';
   $('save-status').innerHTML='<i></i>Saved in this browser';
-  try{localStorage.setItem('touchline:last-media',id);}catch{}
   aiReview.mediaChanged();refreshAnalysis();
 }
 video.addEventListener('loadedmetadata',()=>{
@@ -90,7 +89,6 @@ function togglePlay(){if(video.readyState<1)return;replayEnd=null;if(video.pause
 function seek(delta){if(!Number.isFinite(video.duration))return;replayEnd=null;video.currentTime=Math.max(0,Math.min(video.duration,video.currentTime+delta));}
 $('play').onclick=togglePlay;$('back').onclick=()=>seek(-10);$('forward').onclick=()=>seek(10);
 $('speed').onchange=()=>{video.playbackRate=Number($('speed').value);};
-$('media-select').onchange=e=>setMedia(e.target.value);
 $('stats-team').onchange=e=>{statsTeam=e.target.value;render();};
 document.querySelectorAll('[data-filter]').forEach(button=>button.onclick=()=>{filter=button.dataset.filter;document.querySelectorAll('[data-filter]').forEach(b=>b.classList.toggle('active',b===button));renderEvents();});
 function updateCornerOptions(){
@@ -205,7 +203,6 @@ function renderSetup(){
   if(!currentMedia)return;
   const count=goals.reduce((n,g)=>n+g.anchors.length,0),marked=goals.filter(g=>g.anchors.length).length,running=analysis?.status==='running';
   $('setup-recording-name').textContent=currentMedia.label;
-  $('open-trial').hidden=currentMedia.id==='practice'||!media.some(m=>m.id==='practice');
   $('load-example').hidden=!['practice','tryout'].includes(currentMedia.id);
   for(const goal of goals){
     $('goal-marks-'+goal.id).innerHTML=goal.anchors.length?goal.anchors.map(a=>`<span class="mark-chip"><button data-mark-action="jump" data-goal-id="${goal.id}" data-mark-time="${a.time}" title="Show this marked frame">${formatTime(a.time+currentMedia.offset)}</button><button data-mark-action="remove" data-goal-id="${goal.id}" data-mark-time="${a.time}" aria-label="Remove Goal ${goal.id.toUpperCase()} mark at ${formatTime(a.time+currentMedia.offset)}">×</button></span>`).join(''):'<span class="unmarked-label">Not marked yet</span>';
@@ -286,15 +283,15 @@ $('load-example').onclick=()=>{
   notify('Example marks added: Goal A at 15:00 and Goal B at 16:34. Inspect the marks or start the scan.');
 };
 for(const step of document.querySelectorAll('[data-guide]'))step.onclick=()=>{
-  const action=step.dataset.guide;
-  if(action==='clip'){video.closest('.video-panel').scrollIntoView({behavior:'smooth',block:'start'});$('media-select').focus({preventScroll:true});}
+  const action=step.dataset.guide;$('local-tools').open=true;
+  if(action==='clip'){video.closest('.video-panel').scrollIntoView({behavior:'smooth',block:'start'});$('video-upload').focus({preventScroll:true});}
   else if(action==='goals'){$('scan-setup').scrollIntoView({behavior:'smooth',block:'start'});document.querySelector('[data-mark-goal="a"]').focus({preventScroll:true});}
   else if(action==='scan'){$('scan-start').scrollIntoView({behavior:'smooth',block:'center'});$('scan-start').focus({preventScroll:true});}
   else $('detector').scrollIntoView({behavior:'smooth',block:'start'});
 };
 video.addEventListener('timeupdate',drawScanOverlay);
 video.addEventListener('pause',drawScanOverlay);video.addEventListener('play',drawScanOverlay);
-$('scan-from-player').onclick=()=>{$('scan-setup').scrollIntoView({behavior:'smooth',block:'start'});$('scan-video').focus({preventScroll:true});};
+$('scan-from-player').onclick=()=>{$('local-tools').open=true;$('scan-setup').scrollIntoView({behavior:'smooth',block:'start'});$('scan-video').focus({preventScroll:true});};
 function saveDismissed(){try{localStorage.setItem(storageKey()+':dismissed',JSON.stringify([...dismissed]));}catch{notify('Could not save review decisions in this browser.');}}
 async function refreshAnalysis(){
   if(!currentMedia)return;
@@ -339,7 +336,6 @@ $('goal-coverage').onclick=event=>{
   if(recovery){const time=Number(recovery.dataset.recoveryTime);cancelGoalMark();video.currentTime=Math.max(0,time-1);replayEnd=Math.min(video.duration,time+3);video.play().catch(()=>{});video.closest('.video-panel').scrollIntoView({behavior:'smooth',block:'start'});return;}
   const button=event.target.closest('[data-find-view]');if(!button)return;cancelGoalMark();video.pause();video.currentTime=Number(button.dataset.lostTime);video.closest('.video-panel').scrollIntoView({behavior:'smooth',block:'start'});notify(`Inspect Goal ${button.dataset.findView.toUpperCase()}. Automatic matching keeps searching; add a clearer reference if it is visibly missing the goal.`);
 };
-$('open-trial').onclick=()=>{$('media-select').value='practice';setMedia('practice');};
 $('scan-video').onclick=async()=>{
   let request;try{request=currentScan();}catch(error){notify(error.message);return;}
   const id=currentMedia.id,generation=analysisGeneration;
@@ -419,12 +415,14 @@ $('clip-export-form').onsubmit=async event=>{
   finally{clipBusy=false;if(clipController===controller)clipController=null;updateClipControls();}
 };
 
-async function initialize(){
-  try{const response=await fetch('/api/media');if(!response.ok)throw Error();media=await response.json();if(!media.length)throw Error('No local recordings found. Set MATCH_VIDEO when starting the server.');$('media-select').innerHTML=media.map(m=>`<option value="${m.id}">${esc(m.label)}</option>`).join('');let chosen='practice';try{chosen=localStorage.getItem('touchline:last-media')||chosen;}catch{};chosen=new URLSearchParams(location.search).get('media')||chosen;if(!media.some(m=>m.id===chosen))chosen=media[0].id;$('media-select').value=chosen;setMedia(chosen);}
-  catch(error){$('video-placeholder').innerHTML=`<span>${icon('video')}</span><strong>No recording available</strong><p>${esc(error.message||'Check the local server is running, then refresh.')}</p>`;notify('Could not load local recordings. See the setup guide.');}
-}
-const aiReview=initializeAIReview({getMedia:()=>currentMedia,getVideo:()=>video,notify,reviewEvent:item=>{
+function initialize(){aiReview.mediaChanged();}
+const uploadUI=initializeVideoUpload({onAdded:item=>{
+  media.push(item);setMedia(item.id);notify('Video ready. Choose a clip to analyze.');
+},onBusy:busy=>aiReview.setUploading(busy)});
+$('local-tools').addEventListener('toggle',()=>{document.body.classList.toggle('local-scan-open',$('local-tools').open);drawScanOverlay();});
+for(const link of document.querySelectorAll('a[href="#confirmed-tools"]'))link.addEventListener('click',()=>{$('confirmed-tools').open=true;});
+const aiReview=initializeAIReview({getMedia:()=>currentMedia,getVideo:()=>video,getEvents:()=>events,notify,onBusy:busy=>uploadUI.setDisabled(busy),reviewEvent:item=>{
   openEvent(item.type,{type:item.type,time:item.time,player:item.player,assist:item.assist,note:`AI ${item.confidence}: ${item.evidence}`.slice(0,1000)});
-  $('event-team').value=item.team==='unknown'?'':item.team;updateCornerOptions();
+  $('event-team').value=item.team==='unknown'?'':item.team;activeSuggestionId=item.id;updateCornerOptions();
 }});
 initialize();
