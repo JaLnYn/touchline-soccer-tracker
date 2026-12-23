@@ -2,6 +2,8 @@
 
 Upload a soccer video, select a short segment, and get AI event suggestions with timestamps and evidence. Review scoring plays, passes, corners, and possible fouls in one place. Run it on your computer or deploy the included container. Manual tagging and local YOLO scans need no API key; optional Astra video analysis uploads a selected short clip to OpenAI and uses paid API credits.
 
+[Try the live demo](https://touchline-soccer-tracker-production.up.railway.app) · Bring your own OpenAI API key.
+
 **This is a review prototype, not live tracking or verified automatic match statistics.** Drawing a goal box saves a reference image. **Find moments** processes a selected video range; playback then displays saved detections. Goals, assists, corners, and fouls enter the statistics only after human review.
 
 ## Demo
