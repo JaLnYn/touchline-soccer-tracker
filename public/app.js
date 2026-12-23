@@ -421,7 +421,7 @@ const uploadUI=initializeVideoUpload({onAdded:item=>{
 },onBusy:busy=>aiReview.setUploading(busy)});
 $('local-tools').addEventListener('toggle',()=>{document.body.classList.toggle('local-scan-open',$('local-tools').open);drawScanOverlay();});
 for(const link of document.querySelectorAll('a[href="#confirmed-tools"]'))link.addEventListener('click',()=>{$('confirmed-tools').open=true;});
-const aiReview=initializeAIReview({getMedia:()=>currentMedia,getVideo:()=>video,getEvents:()=>events,notify,onBusy:busy=>uploadUI.setDisabled(busy),reviewEvent:item=>{
+const aiReview=initializeAIReview({getMedia:()=>currentMedia,getVideo:()=>video,getEvents:()=>events,notify,onBusy:busy=>uploadUI.setDisabled(busy),onConfig:config=>{uploadUI.setMaxBytes(config.maxUploadBytes);if(config.localDetector===false)$('local-tools').hidden=true;},reviewEvent:item=>{
   openEvent(item.type,{type:item.type,time:item.time,player:item.player,assist:item.assist,note:`AI ${item.confidence}: ${item.evidence}`.slice(0,1000)});
   $('event-team').value=item.team==='unknown'?'':item.team;activeSuggestionId=item.id;updateCornerOptions();
 }});

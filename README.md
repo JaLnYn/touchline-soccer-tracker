@@ -1,6 +1,6 @@
 # Touchline
 
-Upload a soccer video, select a short segment, and get AI event suggestions with timestamps and evidence. Review scoring plays, passes, corners, and possible fouls in one place. The app runs on your computer. Manual tagging and local YOLO scans need no API key; optional Astra video analysis uploads a selected short clip to OpenAI and uses paid API credits.
+Upload a soccer video, select a short segment, and get AI event suggestions with timestamps and evidence. Review scoring plays, passes, corners, and possible fouls in one place. Run it on your computer or deploy the included container. Manual tagging and local YOLO scans need no API key; optional Astra video analysis uploads a selected short clip to OpenAI and uses paid API credits.
 
 **This is a review prototype, not live tracking or verified automatic match statistics.** Drawing a goal box saves a reference image. **Find moments** processes a selected video range; playback then displays saved detections. Goals, assists, corners, and fouls enter the statistics only after human review.
 
@@ -45,15 +45,37 @@ npm start
 
 Open **http://127.0.0.1:5173**. The server binds only to the local loopback interface.
 
-Click **Choose video**, or drop an MP4, MOV, or WebM onto the upload area. MP4/H.264 is recommended for browser compatibility. Local uploads are limited to 8 GB. They are streamed to a temporary local directory, not held entirely in memory. The temporary directory is removed when the server stops normally. There is no saved-recordings list or automatic restore; choose a file each time you open the app. A forced process kill may leave temporary files in the operating system's temp directory.
+Click **Choose video**, or drop an MP4, MOV, or WebM onto the upload area. MP4/H.264 is recommended for browser compatibility. Local uploads default to an 8 GB limit; the deployment image defaults to 250 MB. They are streamed to a temporary server directory, not held entirely in memory. The temporary directory is removed when the server stops normally. There is no saved-recordings list or automatic restore; choose a file each time you open the app. A forced process kill may leave temporary files in the operating system's temp directory.
 
 Use `PORT=5174 npm start` if port 5173 is occupied. Recordings, model weights, generated analysis, and computer-specific settings are not included in this repository.
+
+## Deploy quickly on Railway
+
+The repository includes a Dockerfile with Node and FFmpeg. [Railway detects the Dockerfile automatically](https://docs.railway.com/builds/dockerfiles).
+
+1. In [Railway](https://railway.com/new), create a project from this GitHub repository: `JaLnYn/touchline-soccer-tracker`.
+2. Deploy the service using the included Dockerfile. Start with one replica and at least 1 GB RAM for video processing.
+3. Leave `OPENAI_API_KEY` unset for a public bring-your-own-key demo. Visitors are prompted when they click Analyze. If you supply a server key, visitors use its API billing by default; the app has no account/paywall system.
+4. Set the service health-check path to `/health`. Under **Settings → Networking → Public Networking**, click **Generate Domain** to get an [HTTPS address](https://docs.railway.com/networking/public-networking).
+
+The container binds `0.0.0.0`, uses the platform's `PORT`, and handles the HTTPS proxy. Optional `PUBLIC_ORIGIN=https://your-domain` explicitly pins the permitted site origin. Defaults are 250 MB per upload, 512 MB temporary video storage, and one analysis at a time. Override `MAX_UPLOAD_MB` or `MAX_STORAGE_MB` if your hosting resources support more. The local Python/YOLO scanner is omitted from this deployment image; GPT video analysis, review, and clip exports work without it.
+
+Uploaded videos and results are separated by an HttpOnly browser-session cookie. Uploads expire after an hour without access (cleanup waits for active processing); restarting/redeploying loses temporary uploads. Run one replica for this prototype because uploads and job state are held on that instance. Download reports to keep them. The image build allowlist excludes `.env`, recordings, model weights, and local caches.
+
+To test the same image locally:
+
+```sh
+docker build -t touchline .
+docker run --rm -p 127.0.0.1:8080:8080 touchline
+```
+
+Open `http://localhost:8080`, choose a clip, and enter your OpenAI key when prompted. Keys entered in the popup stay in tab memory and are sent to this server only with analysis requests. They are not stored in localStorage, cookies, or server files; refreshing forgets them. Hosted key entry requires HTTPS (localhost is allowed for testing). A visitor key can also override a configured server key for that tab. **API key → Forget this key** removes it from memory.
 
 ## Analyze a short clip with GPT-6.3 Astra
 
 This option sends a real video clip to the [OpenAI video-understanding API](https://developers.openai.com/api/docs/guides/tools-video-understanding). No Python, YOLO, goal boxes, or GPU are required. You need FFmpeg/ffprobe, an OpenAI API key, access to `gpt-6.3-astra`, and API billing/credits. API usage is billed separately from ChatGPT.
 
-1. Copy `.env.example` to `.env`, and edit `.env` locally to add your key. Never commit or paste the key into the browser.
+1. Either enter your key through the app’s **API key** popup, or copy `.env.example` to `.env` and add a server key locally. A server key avoids the popup; a visitor key overrides it for that tab. Never commit keys to Git.
 2. Restart `npm start`, open the app, and use **Choose video** or drag and drop your recording.
 3. Videos up to 30 seconds default to the whole clip (rounded down to whole seconds). For longer recordings, choose a start/end using the player clock, up to **30 seconds**, or use **Start at playhead**. Use **Preview selected clip** to check the segment before paying for analysis.
 4. Expand **Add team colors or a player** to describe home/away shirt colors and any player of interest. Example: `Home wears black; away wears light blue; focus on black #4`. Leave identities unknown when unclear.
@@ -67,7 +89,7 @@ cp .env.example .env
 npm start
 ```
 
-The server reads `OPENAI_API_KEY` from `.env` or its environment and never sends it to the browser. One button action trims the segment, uploads it via the Files API, makes one Responses API analysis request with native `video_read`, and attempts to delete the uploaded file in a cleanup step. Cleanup failure is shown on returned results; check OpenAI Files if needed. Canceling or timing out can still incur API charges. There are no automatic paid retries.
+The server can read `OPENAI_API_KEY` from `.env` or its environment and never sends that server key to the browser. Alternatively, the popup keeps a visitor key in tab memory and sends it only with the analysis request; the server never stores that key. One button action trims the segment, uploads it via the Files API, makes one Responses API analysis request with native `video_read`, and attempts to delete the uploaded file in a cleanup step. Cleanup failure is shown on returned results; check OpenAI Files if needed. Canceling or timing out can still incur API charges. There are no automatic paid retries.
 
 The current file and AI results are available during the running app session. Refreshing starts a new file-selection flow. Use **Download report** to keep JSON, including token usage. No upload catalog is saved. Passes remain in the AI report; they do not enter the current confirmed-stat cards. Goals, assists, corners, and fouls only count after you review and save their tags. A short clip cannot establish full-match totals or a full-match corner conversion rate; unseen play remains unknown. Review player descriptions, approximate times, and all decisions before using results in college support material.
 
@@ -167,7 +189,9 @@ public/                     Browser interface and domain logic
 ai-analysis.mjs             Astra video upload, structured events, and cleanup
 clip-bundle.mjs             Bounded MP4/ZIP exports
 media-upload.mjs            Streaming local upload and video validation
-server.mjs                  Local HTTP server, video streaming, clip export, scan jobs
+hosting.mjs                 HTTPS origin handling, upload sessions, visitor keys
+Dockerfile                  Node/FFmpeg deployment image
+server.mjs                  HTTP server, video streaming, clip export, scan jobs
 server-utils.mjs            Range and request validation
 analysis/suggest_local.py   Offline YOLO/proximity worker
 analysis/goal_memory.py     Goal reference matching and reacquisition

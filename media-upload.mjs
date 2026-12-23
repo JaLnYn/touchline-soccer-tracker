@@ -14,13 +14,13 @@ export function uploadName(value){
   if(!/\.(mp4|mov|webm)$/i.test(name))throw Error('Choose an MP4, MOV, or WebM video.');
   return name;
 }
-export async function saveUpload(req,root){
+export async function saveUpload(req,root,{maxBytes=MAX_UPLOAD_BYTES}={}){
   const label=uploadName(req.headers['x-video-name']),declared=Number(req.headers['content-length']);
-  if(Number.isFinite(declared)&&declared>MAX_UPLOAD_BYTES)throw Error('Choose a video smaller than 8 GB.');
+  if(Number.isFinite(declared)&&declared>maxBytes)throw Error(`Choose a video smaller than ${Math.round(maxBytes/1024**2)} MB.`);
   const id='upload-'+randomUUID(),dir=path.join(root,id),extension=path.extname(label).toLowerCase();await mkdir(dir,{recursive:true});
   const partial=path.join(dir,'upload.part');let bytes=0;
   try{
-    const limit=new Transform({transform(chunk,encoding,callback){bytes+=chunk.length;callback(bytes>MAX_UPLOAD_BYTES?Error('Choose a video smaller than 8 GB.'):null,chunk);}});
+    const limit=new Transform({transform(chunk,encoding,callback){bytes+=chunk.length;callback(bytes>maxBytes?Error(`Choose a video smaller than ${Math.round(maxBytes/1024**2)} MB.`):null,chunk);}});
     await pipeline(req,limit,createWriteStream(partial,{flags:'wx'}));
     if(!bytes)throw Error('The selected video is empty.');
     let probe;try{const {stdout}=await execute('ffprobe',['-v','error','-show_entries','format=duration:stream=codec_type,width,height','-of','json',partial],{timeout:20000,maxBuffer:1024*1024});probe=JSON.parse(stdout);}catch{throw Error('Could not read this video. Use an MP4 recording and check FFmpeg is installed.');}

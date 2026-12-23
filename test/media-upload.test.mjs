@@ -11,9 +11,13 @@ test('video names are decoded, restricted to supported extensions, and separated
 });
 test('oversized uploads are rejected before writing video files',async()=>{
  const req=Readable.from([]);req.headers={'x-video-name':'match.mp4','content-length':String(MAX_UPLOAD_BYTES+1)};
- await assert.rejects(saveUpload(req,'/this-path-must-never-be-created'),/8 GB/);
+ await assert.rejects(saveUpload(req,'/this-path-must-never-be-created'),/8192 MB/);
 });
 test('failed upload streams remove partial local video files',async()=>{
  const root=await mkdtemp(path.join(tmpdir(),'touchline-upload-test-'));
  try{const req=Readable.from((async function*(){yield Buffer.from('partial');throw Error('Upload interrupted');})());req.headers={'x-video-name':'match.mp4'};await assert.rejects(saveUpload(req,root),/interrupted/);assert.deepEqual(await readdir(root),[]);}finally{await rm(root,{recursive:true,force:true});}
+});
+
+test('hosting can use a smaller per-file upload limit',async()=>{
+ const req=Readable.from([]);req.headers={'x-video-name':'match.mp4','content-length':String(251*1024**2)};await assert.rejects(saveUpload(req,'/this-path-must-never-be-created',{maxBytes:250*1024**2}),/250 MB/);
 });

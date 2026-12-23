@@ -32,7 +32,7 @@ export async function analyzeClip(item,input,{key,signal,fetchImpl=fetch,createC
   let artifact,fileId;
   const api=async(route,options={})=>{
     const response=await fetchImpl(`https://api.openai.com/v1/${route}`,{...options,headers:{Authorization:`Bearer ${key}`,...options.headers},signal});
-    if(!response.ok){await response.text();throw Error(response.status===401?'OpenAI rejected the API key. Update your local key and restart.':response.status===429?'OpenAI rate or billing limit reached. Check your API billing and try later.':`OpenAI request failed (HTTP ${response.status}). Check model access and try a shorter clip.`);}
+    if(!response.ok){await response.text();const error=Error(response.status===401?'OpenAI rejected this API key. Enter a replacement key.':response.status===429?'OpenAI rate or billing limit reached. Check your API billing and try later.':`OpenAI request failed (HTTP ${response.status}). Check model access and try a shorter clip.`);error.status=response.status;throw error;}
     return response.json();
   };
   let result;

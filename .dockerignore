@@ -1,0 +1,12 @@
+# Explicit build allowlist: never send local keys, recordings, weights, or caches.
+**
+!Dockerfile
+!package.json
+!server.mjs
+!server-utils.mjs
+!hosting.mjs
+!media-upload.mjs
+!ai-analysis.mjs
+!clip-bundle.mjs
+!public/
+!public/**

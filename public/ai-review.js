@@ -1,3 +1,4 @@
+import {initializeAPIKey} from './api-key.js';
 import {playerContributions} from './ai-players.js';
 import {formatTime,parseTime} from './domain.js';
 const escapeHTML=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -5,16 +6,19 @@ export function summarizeAIEvents(events){
   const count=type=>events.filter(e=>e.type===type).length,corners=count('corner'),linked=new Set(events.filter(e=>e.type==='goal'&&Number.isInteger(e.corner_event_index)).map(e=>e.corner_event_index)).size;
   return {passes:count('pass'),goals:count('goal'),assists:events.filter(e=>e.type==='goal'&&e.assist?.trim()).length,corners,fouls:count('foul'),conversion:corners?Math.round(linked/corners*100):null};
 }
-export function initializeAIReview({getMedia,getVideo,getEvents=()=>[],reviewEvent,notify,onBusy=()=>{}}){
+export function initializeAIReview({getMedia,getVideo,getEvents=()=>[],reviewEvent,notify,onBusy=()=>{},onConfig=()=>{}}){
   const $=id=>document.getElementById(id),esc=escapeHTML,results=new Map(),attempts=new Set();
   let result=null,controller=null,sourceId=null,ready=false,configured=false,loadingConfig=true,uploading=false,filter='all',replayEnd=null;
+  const visitorKey=initializeAPIKey({onChange:()=>{keyLabel();controls();}});
+  function keyLabel(){$('ai-key-state').textContent=visitorKey.hasKey()?'● Your key ready':configured?'● Site key ready':'Your key needed';$('ai-key-state').classList.toggle('connected',configured||visitorKey.hasKey());}
+  $('ai-manage-key').onclick=()=>visitorKey.open();
   const typeName={pass:'Pass',goal:'Goal',corner:'Corner',foul:'Possible foul'};
   function status(message,state='idle'){$('ai-status').textContent=message;$('ai-status-box').dataset.state=state;}
   function selection(){const video=getVideo(),start=parseTime($('ai-start').value),end=parseTime($('ai-end').value);return {start,end,valid:ready&&Number.isFinite(start)&&Number.isFinite(end)&&start>=0&&end>start&&end<=video.duration+.01&&end-start<=30};}
   function controls(){
     const range=selection(),busy=!!controller||uploading;
-    $('ai-run').disabled=busy||!configured||!range.valid;
-    $('ai-run').textContent=controller?'Analyzing your clip…':uploading?'Adding video…':!getMedia()?'Choose a video first':!ready?'Loading video…':loadingConfig?'Checking API…':!configured?'API key required':!range.valid?'Choose a clip up to 30 seconds':`Analyze ${range.end-range.start}-second clip`;
+    $('ai-run').disabled=busy||loadingConfig||!range.valid;
+    $('ai-run').textContent=controller?'Analyzing your clip…':uploading?'Adding video…':!getMedia()?'Choose a video first':!ready?'Loading video…':loadingConfig?'Checking API…':!configured&&!visitorKey.hasKey()?'Add key & analyze clip':!range.valid?'Choose a clip up to 30 seconds':`Analyze ${range.end-range.start}-second clip`;
     for(const id of ['ai-start','ai-end','ai-use-playhead','ai-preview','ai-home-color','ai-away-color','ai-player-focus','ai-context'])$(id).disabled=busy||!ready;
     $('ai-cancel').hidden=!controller;$('ai-working').hidden=!controller;
     $('ai-range-help').textContent=!ready?'Choose a video to select a segment.':range.valid?`${formatTime(range.start)}–${formatTime(range.end)} · ${range.end-range.start} seconds will be sent${getMedia()?.offset?' · player clock':''}.`:'Use mm:ss within this video. Maximum 30 seconds per analysis.';
@@ -44,14 +48,15 @@ export function initializeAIReview({getMedia,getVideo,getEvents=()=>[],reviewEve
   $('ai-start').oninput=$('ai-end').oninput=controls;$('ai-cancel').onclick=()=>controller?.abort();
   $('ai-results').onclick=e=>{const replay=e.target.closest('[data-ai-replay]'),review=e.target.closest('[data-ai-review]'),tab=e.target.closest('[data-ai-filter]');if(tab){filter=tab.dataset.aiFilter;show();return;}if(replay){const item=result?.events[Number(replay.dataset.aiReplay)];if(item)preview(Math.max(result.start,item.time-2),Math.min(result.end,item.time+5));}if(review){const item=result?.events[Number(review.dataset.aiReview)];if(item)reviewEvent(item);}};
   $('ai-form').onsubmit=async e=>{
-    e.preventDefault();const media=getMedia(),range=selection();if(!media||!range.valid||!configured||controller||uploading)return;
+    e.preventDefault();const media=getMedia(),range=selection();if(!media||!range.valid||controller||uploading)return;
+    if(!configured&&!visitorKey.hasKey()){if(!await visitorKey.open())return;if(getMedia()?.id!==media.id)return;}
     getVideo().pause();replayEnd=null;const mediaId=media.id;controller=new AbortController();onBusy(true);controls();$('ai-results-badge').textContent='ANALYZING';status('Preparing your clip and analyzing it with Astra. This can take a minute or two.','working');
     const context=[['Home shirt color',$('ai-home-color').value],['Away shirt color',$('ai-away-color').value],['Focus player',$('ai-player-focus').value],['Other details',$('ai-context').value]].filter(([,value])=>value.trim()).map(([label,value])=>label+': '+value.trim()).join('\n');
-    try{const response=await fetch('/api/ai/analyze',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({mediaId,start:range.start,end:range.end,context}),signal:controller.signal});const data=await response.json();if(!response.ok)throw Error(data.error||'AI analysis failed.');results.set(mediaId,data);if(getMedia()?.id===mediaId){filter='all';show();status('Analysis ready. Replay the moments below and save the events you can verify.','success');$('ai-results-panel').scrollIntoView({behavior:'smooth',block:'start'});}notify('Your clip results are ready.');}
+    try{const response=await fetch('/api/ai/analyze',{method:'POST',headers:{'Content-Type':'application/json',...visitorKey.headers()},body:JSON.stringify({mediaId,start:range.start,end:range.end,context}),signal:controller.signal});const data=await response.json();if(!response.ok){if(response.status===401){visitorKey.clear();configured=false;keyLabel();}throw Error(data.error||'AI analysis failed.');}results.set(mediaId,data);if(getMedia()?.id===mediaId){filter='all';show();status('Analysis ready. Replay the moments below and save the events you can verify.','success');$('ai-results-panel').scrollIntoView({behavior:'smooth',block:'start'});}notify('Your clip results are ready.');}
     catch(error){status(error.name==='AbortError'?'Analysis canceled. API charges may still apply.':error.message,'error');}
     finally{controller=null;onBusy(false);controls();$('ai-results-badge').textContent=result?'AI SUGGESTIONS':'NO RESULT YET';}
   };
-  fetch('/api/ai/config').then(r=>{if(!r.ok)throw Error();return r.json();}).then(c=>{configured=c.configured;loadingConfig=false;$('ai-key-state').textContent=configured?'● API connected':'API setup needed';$('ai-key-state').classList.toggle('connected',configured);status(configured?'Ready when you are. Only the selected segment will be analyzed.':'Add OPENAI_API_KEY to .env and restart the local app.','idle');controls();}).catch(()=>{loadingConfig=false;$('ai-key-state').textContent='API unavailable';status('Could not check API setup. Check that the local server is running.','error');controls();});
+  fetch('/api/ai/config').then(r=>{if(!r.ok)throw Error();return r.json();}).then(c=>{configured=c.configured;loadingConfig=false;onConfig(c);keyLabel();status(configured?'Ready when you are. Only the selected segment will be analyzed.':'You’ll be asked for your OpenAI key when you click Analyze.','idle');controls();}).catch(()=>{loadingConfig=false;$('ai-key-state').textContent='API unavailable';status('Could not check API setup. Check that the local server is running.','error');controls();});
   show();
   return {mediaChanged(){
     const media=getMedia(),id=media?.id;let fresh=false;
@@ -59,7 +64,7 @@ export function initializeAIReview({getMedia,getVideo,getEvents=()=>[],reviewEve
     const video=getVideo();const nowReady=!!id&&video.readyState>=1&&new URL(video.currentSrc||location.href,location.href).pathname===`/video/${id}`;
     if(nowReady&&!ready){ready=true;if(video.duration<=30){$('ai-start').value='00:00';$('ai-end').value=formatTime(Math.floor(video.duration));}else usePlayhead();}
     $('video-source-label').textContent=media?.label||'No video selected';$('selected-video').hidden=!media;$('selected-video-name').textContent=media?.label||'';$('source-metadata').textContent=ready?`${formatTime(video.duration)} total · ${(media.size/1024**2).toFixed(1)} MB`:media?'Loading video…':'No video selected';
-    show();if(fresh&&!loadingConfig)status(configured?'Choose a segment and click Analyze.':'Add OPENAI_API_KEY to .env and restart the local app.');
+    show();if(fresh&&!loadingConfig)status(configured||visitorKey.hasKey()?'Choose a segment and click Analyze.':'Choose a segment. You can enter your API key when you analyze.');
     if(!id||attempts.has(id))return;attempts.add(id);fetch(`/api/ai/result/${id}`).then(r=>r.ok?r.json():null).then(data=>{if(data&&!results.has(id)){results.set(id,data);if(getMedia()?.id===id)show();}}).catch(()=>{attempts.delete(id);});
   },tagsChanged:show,setUploading(value){uploading=value;controls();}};
 }
